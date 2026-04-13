@@ -112,7 +112,10 @@ class ImportarAfiliadosView(LoginRequiredMixin, FormView):
                 # Buscamos si ya existe para saber su estado previo
                 obra_social = ObraSocial.objects.filter(os_id=os_id).first()
 
+                
+                
                 if obra_social:
+                    created = False
                     # Si estaba inactiva y ahora vuelve, actualizamos fecha_alta como "re-activación"
                     if not obra_social.activa:
                         obra_social.fecha_alta = fecha_actual 
@@ -123,12 +126,13 @@ class ImportarAfiliadosView(LoginRequiredMixin, FormView):
                     obra_social.save()
                 else:
                     # Es una Obra Social totalmente nueva
-                    obra_social, created = ObraSocial.objects.create(
+                    obra_social = ObraSocial.objects.create(
                         os_id=os_id,
                         os_nombre=os_nombre,
                         activa=True,
                         fecha_alta=fecha_actual
                     )
+                    created = True
                 
                 obras_sociales_dict[os_id] = obra_social
                 
@@ -205,20 +209,28 @@ class ImportarAfiliadosView(LoginRequiredMixin, FormView):
 
                         if afiliado:
                             afiliados_vistos.add(afiliado.nrodoc)
+                            # Solo actuamos si hay un cambio real de Obra Social
                             if afiliado.obra_social != obra_social:
+                                hoy = timezone.now().date()
+                                
+                                # 1. Cerramos el historial actual (el que tiene fecha_fin en NULL)
+                                AfiliadoHistorialObraSocial.objects.filter(
+                                    afiliado=afiliado, 
+                                    fecha_fin__isnull=True
+                                ).update(fecha_fin=hoy)
+                        
+                                # 2. Creamos el nuevo registro que representa la pertenencia actual
                                 AfiliadoHistorialObraSocial.objects.create(
                                     afiliado=afiliado,
-                                    obra_social_anterior=afiliado.obra_social,
-                                    obra_social_nueva=obra_social
+                                    obra_social=obra_social, # La nueva OS que viene en el Excel
+                                    fecha_inicio=hoy,
+                                    fecha_fin=None # Queda abierto porque es la vigente
                                 )
-                                cambios_os += 1
+                                
+                                # 3. Actualizamos el puntero en el modelo principal para que
+                                # las consultas del día se emitan con la OS correcta
                                 afiliado.obra_social = obra_social
-
-                            for campo, valor in datos_afiliado.items():
-                                setattr(afiliado, campo, valor)
-                            afiliado.baja = False
-                            afiliado.fecha_importacion = fecha_actual
-                            afiliado.save()
+                                afiliado.save()
                             actualizados += 1
                         else:
                             nuevo = Afiliado.objects.create(
