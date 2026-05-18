@@ -153,20 +153,19 @@ class ConsultaForm(forms.ModelForm):
                 raise forms.ValidationError('Debe seleccionar un afiliado válido')
             
             afiliado = Afiliado.objects.get(nrodoc=afiliado_id)  # Cambiamos a buscar por CUIL
-            
+
+            if afiliado.baja:
+                raise forms.ValidationError('El afiliado seleccionado está dado de baja y no puede recibir bonos.')
             
             # Asignar datos del afiliado
             self.instance.afiliado = afiliado
             self.instance.obra_social = afiliado.obra_social
             # self.instance.prestador = 'RED ASPRICO ACE'
-            
-            
-            
         except Afiliado.DoesNotExist:
-            
             raise forms.ValidationError('El afiliado seleccionado no existe')
-        except Exception as e:
-            
-                raise forms.ValidationError('Error procesando los datos del formulario')
+        except forms.ValidationError:
+            raise
+        except Exception:
+            raise forms.ValidationError('Error procesando los datos del formulario')
         
         return cleaned_data 
