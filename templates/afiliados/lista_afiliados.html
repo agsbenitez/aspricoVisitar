@@ -37,6 +37,7 @@
                             <th>Nro. Doc</th>
                             <th>Obra Social</th>
                             <th>Sexo</th>
+                            <th>Estado</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -47,6 +48,13 @@
                             <td>{{ afiliado.nrodoc }}</td>
                             <td>{{ afiliado.obra_social.os_nombre }}</td>
                             <td>{{ afiliado.sexo }}</td>
+                            <td>
+                                {% if afiliado.baja %}
+                                    <span class="badge bg-danger">Baja</span>
+                                {% else %}
+                                    <span class="badge bg-success">Activo</span>
+                                {% endif %}
+                            </td>
                         </tr>
                         {% empty %}
                         <tr>

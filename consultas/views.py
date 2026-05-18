@@ -496,7 +496,8 @@ def search_afiliados(request):
     afiliados = Afiliado.objects.select_related('obra_social').filter(
                             Q(nombre__icontains=q) |
                             Q(nrodoc__icontains=q) |
-                            Q(cuil__icontains=q)
+                            Q(cuil__icontains=q),
+                            baja=False
                         )[:10]  # Limitamos a 10 resultados
 
     resultados = [{
