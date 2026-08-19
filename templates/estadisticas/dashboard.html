@@ -38,13 +38,14 @@
     </div>
 
     <div class="row mb-4">
-        <div class="col-md-4">
+        <div class="col-md-4 mb-3">
             <div class="card border-left-success shadow h-100 py-2">
                 <div class="card-body">
                     <div class="row no-gutters align-items-center">
                         <div class="col mr-2">
                             <div class="text-xs font-weight-bold text-success text-uppercase mb-1">Total de Bonos</div>
                             <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cant_total }}</div>
+                            <div class="small text-muted mt-1">${{ valor_total_bonos|floatformat:2 }}</div>
                         </div>
                         <div class="col-auto">
                             <i class="fas fa-clipboard-list fa-2x text-gray-300"></i>
@@ -54,13 +55,14 @@
             </div>
         </div>
 
-        <div class="col-md-4">
+        <div class="col-md-4 mb-3">
             <div class="card border-left-primary shadow h-100 py-2">
                 <div class="card-body">
                     <div class="row no-gutters align-items-center">
                         <div class="col mr-2">
                             <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">Consultas Médicas</div>
                             <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cant_consultas }}</div>
+                            <div class="small text-muted mt-1">${{ valor_consultas|floatformat:2 }}</div>
                         </div>
                         <div class="col-auto">
                             <i class="fas fa-user-md fa-2x text-gray-300"></i>
@@ -70,13 +72,14 @@
             </div>
         </div>
 
-        <div class="col-md-4">
+        <div class="col-md-4 mb-3">
             <div class="card border-left-info shadow h-100 py-2">
                 <div class="card-body">
                     <div class="row no-gutters align-items-center">
                         <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">Total de Prácticas</div>
+                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">Bonos de Prácticas</div>
                             <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cant_practicas }}</div>
+                            <div class="small text-muted mt-1">${{ valor_practicas|floatformat:2 }}</div>
                         </div>
                         <div class="col-auto">
                             <i class="fas fa-microscope fa-2x text-gray-300"></i>
@@ -127,8 +130,9 @@
                         <thead class="thead-light">
                             <tr>
                                 <th style="width: 15%;">Código</th>
-                                <th style="width: 70%;">Descripción de la Práctica</th>
+                                <th style="width: 55%;">Descripción de la Práctica</th>
                                 <th style="width: 15%;" class="text-center">Frecuencia</th>
+                                <th style="width: 15%;" class="text-end">Monto Total</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -142,10 +146,11 @@
                                         {{ item.total }}
                                     </span>
                                 </td>
+                                <td class="text-end">${{ item.monto_total|floatformat:2 }}</td>
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="3" class="text-center text-muted">
+                                <td colspan="4" class="text-center text-muted">
                                     No hay datos disponibles para el rango seleccionado.
                                 </td>
                             </tr>

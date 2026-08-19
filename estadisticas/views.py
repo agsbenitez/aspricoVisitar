@@ -1,6 +1,7 @@
 # 1. Standard Library Imports (Librerías nativas de Python)
 import csv
 import json
+from decimal import Decimal
 
 # 2. Related Third Party Imports (Librerías de Django / Externas)
 from django.db.models import Count
@@ -30,6 +31,23 @@ def obtener_rango_fechas_aware(fecha_inicio, fecha_fin):
     dt_fin = make_aware(datetime.combine(fecha_fin, datetime.max.time()))
     
     return dt_inicio, dt_fin
+
+
+def obtener_precio_practica_en_fecha(practica, fecha):
+    precios = sorted(
+        practica.precios.all(),
+        key=lambda precio: (precio.vigencia_desde, precio.id),
+        reverse=True,
+    )
+    for precio in precios:
+        if not precio.activo:
+            continue
+        if precio.vigencia_desde > fecha:
+            continue
+        if precio.vigencia_hasta and precio.vigencia_hasta < fecha:
+            continue
+        return precio
+    return None
 
 @login_required
 def exportar_consultas_csv(request):
@@ -118,11 +136,23 @@ class DashboardView(LoginRequiredMixin, UserPassesTestMixin, View):
         # 1. Totales
         consultas_qs = Consulta.objects.filter(
             fecha_emision__range=(dt_inicio, dt_fin)
-        )
+        ).select_related('afiliado', 'obra_social', 'usuario').prefetch_related('practicas_consulta__practica')
 
-        context['cant_consultas'] = consultas_qs.filter(tipo='consulta').count()
-        context['cant_practicas'] = consultas_qs.filter(tipo='practica').count()
+        bonos_consulta_qs = consultas_qs.filter(tipo='consulta')
+        bonos_practica_qs = consultas_qs.filter(tipo='practica')
+
+        context['cant_consultas'] = bonos_consulta_qs.count()
+        context['cant_practicas'] = bonos_practica_qs.count()
         context['cant_total'] = context['cant_consultas'] + context['cant_practicas']
+        context['valor_consultas'] = sum(
+            (bono.valor_total_consulta or Decimal('0.00'))
+            for bono in bonos_consulta_qs
+        )
+        context['valor_practicas'] = sum(
+            (bono.valor_total_practicas or Decimal('0.00'))
+            for bono in bonos_practica_qs
+        )
+        context['valor_total_bonos'] = context['valor_consultas'] + context['valor_practicas']
         
         # 2. Ranking Prácticas
         ranking_p_qs = PracticaConsulta.objects.filter(
@@ -138,14 +168,37 @@ class DashboardView(LoginRequiredMixin, UserPassesTestMixin, View):
         )
 
         #4. Ranking de Prácticas para la tabla
-        ranking_practicas_qs = (
-            PracticaConsulta.objects.filter(consulta__in=consultas_qs)
-            .values('practica__descripcion', 'practica__codPractica')
-            .annotate(total=Count('id'))
-            .order_by('-total')[:10] # Top 10
+        items_practica = (
+            PracticaConsulta.objects
+            .filter(consulta__in=consultas_qs)
+            .select_related('consulta', 'practica')
+            .prefetch_related('practica__precios')
         )
-    
-        context['ranking_practicas_tabla'] = ranking_practicas_qs
+
+        ranking_practicas = {}
+        for item in items_practica:
+            practica = item.practica
+            fecha_bono = item.consulta.fecha_emision.date()
+            precio = obtener_precio_practica_en_fecha(practica, fecha_bono)
+            monto_item = (precio.monto * item.cantidad) if precio else Decimal('0.00')
+
+            datos = ranking_practicas.setdefault(
+                practica.id,
+                {
+                    'practica__descripcion': practica.descripcion,
+                    'practica__codPractica': practica.codPractica,
+                    'total': 0,
+                    'monto_total': Decimal('0.00'),
+                }
+            )
+            datos['total'] += 1
+            datos['monto_total'] += monto_item
+
+        context['ranking_practicas_tabla'] = sorted(
+            ranking_practicas.values(),
+            key=lambda item: item['total'],
+            reverse=True,
+        )[:10]
 
         # --- CONVERSIÓN A JSON PARA JS ---
         context['labels_practicas'] = json.dumps([item['practica__descripcion'] for item in ranking_p_qs])

@@ -1,6 +1,12 @@
 from django.contrib import admin
-from django.contrib.humanize.templatetags import humanize
-from .models import Consulta, Practica, PracticaConsulta, CategoriaPractica
+from .models import (
+    Consulta,
+    Practica,
+    PracticaConsulta,
+    CategoriaPractica,
+    PrecioConsulta,
+    PrecioPractica,
+)
 
 @admin.register(Consulta)
 class ConsultaAdmin(admin.ModelAdmin):
@@ -44,10 +50,9 @@ class ConsultaAdmin(admin.ModelAdmin):
 
     def mostrar_valor_total(self, obj):
         """
-        Llama a la propiedad valor_total_practicas y aplica formato de moneda.
+        Llama a la propiedad valor_total_bono y aplica formato de moneda.
         """
-        # La propiedad ya devuelve 0.00 o el total agregado.
-        total = obj.valor_total_practicas
+        total = obj.valor_total_bono
         
         if total is None or total == 0.00:
              # Retorna un guion o 'N/A' si no aplica (ej. si es Bono de Consulta)
@@ -60,10 +65,37 @@ class ConsultaAdmin(admin.ModelAdmin):
     mostrar_valor_total.short_description = "Valor Total Bono"
 
 
+@admin.register(PrecioConsulta)
+class PrecioConsultaAdmin(admin.ModelAdmin):
+    list_display = ['vigencia_desde', 'vigencia_hasta', 'monto', 'activo']
+    list_filter = ['activo', 'vigencia_desde', 'vigencia_hasta']
+    list_per_page = 20
+
+
+class PrecioPracticaInline(admin.TabularInline):
+    model = PrecioPractica
+    extra = 0
+    fields = ['vigencia_desde', 'vigencia_hasta', 'monto', 'activo']
+
+
 @admin.register(Practica)
 class PracticaAdmin(admin.ModelAdmin):
-    list_display = ['codPractica', 'descripcion']
+    list_display = ['codPractica', 'descripcion', 'mostrar_monto_vigente']
     search_fields = ['codPractica', 'descripcion']
+    list_per_page = 20
+    inlines = [PrecioPracticaInline]
+
+    def mostrar_monto_vigente(self, obj):
+        monto = obj.monto_vigente
+        return f"${monto:,.2f}" if monto is not None else "-"
+    mostrar_monto_vigente.short_description = "Precio vigente"
+
+
+@admin.register(PrecioPractica)
+class PrecioPracticaAdmin(admin.ModelAdmin):
+    list_display = ['practica', 'vigencia_desde', 'vigencia_hasta', 'monto', 'activo']
+    list_filter = ['activo', 'vigencia_desde', 'vigencia_hasta']
+    search_fields = ['practica__codPractica', 'practica__descripcion']
     list_per_page = 20
 
 
