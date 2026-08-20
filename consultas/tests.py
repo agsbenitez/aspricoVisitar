@@ -1,8 +1,21 @@
 from django.test import TestCase, Client
 from django.urls import reverse
 from .forms import ConsultaForm
+from .models import (
+    CategoriaPractica,
+    Consulta,
+    MultiplicadorPrecio,
+    Practica,
+    PracticaConsulta,
+    PrecioConsulta,
+    PrecioPractica,
+)
 from afiliados.models import Afiliado, ObraSocial
 from django.contrib.auth import get_user_model
+from django.db.models.deletion import ProtectedError
+from django.utils import timezone
+from datetime import date, datetime
+from decimal import Decimal
 
 User = get_user_model()
 
@@ -169,4 +182,232 @@ class SearchAfiliadosBajaTest(TestCase):
         self.assertTrue(any(item['nrodoc'] == '60000006' for item in data['results']))
         self.assertFalse(any(item['nrodoc'] == '70000007' for item in data['results']))
 
-# Create your tests here.
+
+class PrecioHistoricoTestMixin:
+    def crear_obra_social(self):
+        return ObraSocial.objects.create(
+            os_id='OS-PRECIOS',
+            os_nombre='Obra Social Precios',
+            activa=True,
+            fecha_alta='2024-01-01',
+        )
+
+    def crear_afiliado(self, obra_social):
+        return Afiliado.objects.create(
+            obra_social=obra_social,
+            ben_id='100',
+            numero='100',
+            nombre='Afiliado Precios',
+            tipodoc_co='DNI',
+            nrodoc='81000001',
+            cuil='20810000112',
+            sexo='F',
+            edad='40',
+            nomplan='Plan Precios',
+            grupofliar='1',
+            parentesco='Titular',
+            loc_id='100',
+            localidad='Ciudad',
+            codpostal='1000',
+            prov_nombr='Provincia',
+            telefono='111222333',
+            calle='Calle 123',
+            fecha_alta='2024-01-01',
+            fecha_baja='',
+            sucursal='Central',
+            cobrador='Cob1',
+            coberturae='Completo',
+            patologias='',
+            deuda_fact='0',
+            subconveni='',
+            condiva_af='',
+            incapacida='No',
+            plan_id='PP',
+            ben_email='precios@example.com',
+            grupo_etar='',
+            tipoben_no='',
+            depben_nom='',
+            estado_afi='Activo',
+            observa='',
+            cuotas_deu='0',
+            fechanac='1984-01-01',
+            incluido='Si',
+            baja=False,
+        )
+
+    def crear_consulta(self, tipo, fecha_emision):
+        obra_social = self.crear_obra_social()
+        afiliado = self.crear_afiliado(obra_social)
+        usuario = User.objects.create_user(username=f'user-{tipo}', password='password')
+        consulta = Consulta.objects.create(
+            obra_social=obra_social,
+            afiliado=afiliado,
+            usuario=usuario,
+            prestador='Prestador Test',
+            diagnostico='Diagnostico Test',
+            tipo=tipo,
+        )
+        fecha_aware = timezone.make_aware(
+            datetime.combine(fecha_emision, datetime.min.time())
+        )
+        Consulta.objects.filter(pk=consulta.pk).update(fecha_emision=fecha_aware)
+        consulta.refresh_from_db()
+        return consulta
+
+
+class MultiplicadorPrecioTest(TestCase):
+    def setUp(self):
+        MultiplicadorPrecio.objects.update(vigencia_hasta=date(2023, 1, 1))
+
+    def test_crear_nuevo_multiplicador_cierra_el_anterior_vigente(self):
+        anterior = MultiplicadorPrecio.objects.create(
+            base=2.0,
+            vigencia_desde=date(2024, 1, 1),
+        )
+
+        nuevo = MultiplicadorPrecio.objects.create(
+            base=3.0,
+            vigencia_desde=date(2024, 2, 1),
+        )
+
+        anterior.refresh_from_db()
+        self.assertEqual(anterior.vigencia_hasta, timezone.localdate())
+        self.assertIsNone(nuevo.vigencia_hasta)
+
+    def test_multiplicador_vigente_respeta_la_fecha_consultada(self):
+        historico = MultiplicadorPrecio.objects.create(
+            base=2.0,
+            vigencia_desde=date(2024, 1, 1),
+            vigencia_hasta=date(2024, 1, 31),
+        )
+        actual = MultiplicadorPrecio.objects.create(
+            base=3.0,
+            vigencia_desde=date(2024, 2, 1),
+        )
+
+        self.assertIsNone(MultiplicadorPrecio.multiplicador_vigente(date(2023, 12, 31)))
+        self.assertEqual(
+            MultiplicadorPrecio.multiplicador_vigente(date(2024, 1, 15)),
+            historico,
+        )
+        self.assertEqual(
+            MultiplicadorPrecio.multiplicador_vigente(date(2024, 2, 15)),
+            actual,
+        )
+
+    def test_multiplicador_no_se_puede_eliminar(self):
+        multiplicador = MultiplicadorPrecio.objects.create(
+            base=2.0,
+            vigencia_desde=date(2024, 1, 1),
+        )
+
+        with self.assertRaises(ProtectedError):
+            multiplicador.delete()
+
+        with self.assertRaises(ProtectedError):
+            MultiplicadorPrecio.objects.filter(pk=multiplicador.pk).delete()
+
+
+class PrecioConsultaTest(TestCase, PrecioHistoricoTestMixin):
+    def test_crear_nuevo_precio_consulta_cierra_el_anterior_vigente(self):
+        anterior = PrecioConsulta.objects.create(
+            monto=Decimal('1000.00'),
+            vigencia_desde=date(2024, 1, 1),
+        )
+
+        nuevo = PrecioConsulta.objects.create(
+            monto=Decimal('1500.00'),
+            vigencia_desde=date(2024, 2, 1),
+        )
+
+        anterior.refresh_from_db()
+        self.assertEqual(anterior.vigencia_hasta, timezone.localdate())
+        self.assertIsNone(nuevo.vigencia_hasta)
+
+    def test_precio_consulta_vigente_respeta_la_fecha_consultada(self):
+        historico = PrecioConsulta.objects.create(
+            monto=Decimal('1000.00'),
+            vigencia_desde=date(2024, 1, 1),
+            vigencia_hasta=date(2024, 1, 31),
+        )
+        actual = PrecioConsulta.objects.create(
+            monto=Decimal('1500.00'),
+            vigencia_desde=date(2024, 2, 1),
+        )
+
+        self.assertIsNone(PrecioConsulta.precio_vigente(date(2023, 12, 31)))
+        self.assertEqual(PrecioConsulta.precio_vigente(date(2024, 1, 15)), historico)
+        self.assertEqual(PrecioConsulta.precio_vigente(date(2024, 2, 15)), actual)
+
+    def test_precio_consulta_no_se_puede_eliminar(self):
+        precio = PrecioConsulta.objects.create(
+            monto=Decimal('1000.00'),
+            vigencia_desde=date(2024, 1, 1),
+        )
+
+        with self.assertRaises(ProtectedError):
+            precio.delete()
+
+        with self.assertRaises(ProtectedError):
+            PrecioConsulta.objects.filter(pk=precio.pk).delete()
+
+    def test_valor_total_consulta_es_cero_si_no_hay_precio_para_la_fecha(self):
+        PrecioConsulta.objects.create(
+            monto=Decimal('1500.00'),
+            vigencia_desde=date(2024, 2, 1),
+        )
+        consulta = self.crear_consulta(Consulta.TIPO_CONSULTA, date(2024, 1, 15))
+
+        self.assertEqual(consulta.valor_total_consulta, 0)
+
+
+class PrecioPracticaCalculoTest(TestCase, PrecioHistoricoTestMixin):
+    def setUp(self):
+        MultiplicadorPrecio.objects.update(vigencia_hasta=date(2023, 1, 1))
+
+    def test_valor_total_practicas_usa_multiplicador_del_rango(self):
+        MultiplicadorPrecio.objects.create(
+            base=2.0,
+            vigencia_desde=date(2024, 1, 1),
+            vigencia_hasta=date(2024, 1, 31),
+        )
+        MultiplicadorPrecio.objects.create(
+            base=3.0,
+            vigencia_desde=date(2024, 2, 1),
+        )
+        categoria = CategoriaPractica.objects.create(nombre='Laboratorio')
+        practica = Practica.objects.create(
+            codPractica='LAB001',
+            descripcion='Hemograma',
+            categoria=categoria,
+        )
+        PrecioPractica.objects.create(practica=practica, unibio=10)
+        consulta = self.crear_consulta(Consulta.TIPO_PRACTICA, date(2024, 1, 15))
+        PracticaConsulta.objects.create(
+            consulta=consulta,
+            practica=practica,
+            cantidad=2,
+        )
+
+        self.assertEqual(consulta.valor_total_practicas, Decimal('40.0'))
+
+    def test_valor_total_practicas_es_cero_si_no_hay_multiplicador_para_la_fecha(self):
+        MultiplicadorPrecio.objects.create(
+            base=3.0,
+            vigencia_desde=date(2024, 2, 1),
+        )
+        categoria = CategoriaPractica.objects.create(nombre='Imagenes')
+        practica = Practica.objects.create(
+            codPractica='IMG001',
+            descripcion='Radiografia',
+            categoria=categoria,
+        )
+        PrecioPractica.objects.create(practica=practica, unibio=10)
+        consulta = self.crear_consulta(Consulta.TIPO_PRACTICA, date(2024, 1, 15))
+        PracticaConsulta.objects.create(
+            consulta=consulta,
+            practica=practica,
+            cantidad=2,
+        )
+
+        self.assertEqual(consulta.valor_total_practicas, Decimal('0.00'))
