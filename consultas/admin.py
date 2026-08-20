@@ -6,6 +6,7 @@ from .models import (
     CategoriaPractica,
     PrecioConsulta,
     PrecioPractica,
+    MultiplicadorPrecio,
 )
 
 @admin.register(Consulta)
@@ -67,15 +68,19 @@ class ConsultaAdmin(admin.ModelAdmin):
 
 @admin.register(PrecioConsulta)
 class PrecioConsultaAdmin(admin.ModelAdmin):
-    list_display = ['vigencia_desde', 'vigencia_hasta', 'monto', 'activo']
+    list_display = ['vigencia_desde', 'vigencia_hasta', 'monto', 'activo', 'timestamp']
     list_filter = ['activo', 'vigencia_desde', 'vigencia_hasta']
+    readonly_fields = ['timestamp']
     list_per_page = 20
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class PrecioPracticaInline(admin.TabularInline):
     model = PrecioPractica
     extra = 0
-    fields = ['vigencia_desde', 'vigencia_hasta', 'monto', 'activo']
+    fields = ['unibio', 'activo']
 
 
 @admin.register(Practica)
@@ -93,10 +98,26 @@ class PracticaAdmin(admin.ModelAdmin):
 
 @admin.register(PrecioPractica)
 class PrecioPracticaAdmin(admin.ModelAdmin):
-    list_display = ['practica', 'vigencia_desde', 'vigencia_hasta', 'monto', 'activo']
-    list_filter = ['activo', 'vigencia_desde', 'vigencia_hasta']
+    list_display = ['practica', 'unibio', 'mostrar_monto_vigente', 'activo']
+    list_filter = ['activo']
     search_fields = ['practica__codPractica', 'practica__descripcion']
     list_per_page = 20
+
+    def mostrar_monto_vigente(self, obj):
+        monto = obj.monto_calculado()
+        return f"${monto:,.2f}" if monto is not None else "-"
+    mostrar_monto_vigente.short_description = "Precio vigente"
+
+
+@admin.register(MultiplicadorPrecio)
+class MultiplicadorPrecioAdmin(admin.ModelAdmin):
+    list_display = ['vigencia_desde', 'vigencia_hasta', 'base', 'activo', 'timestamp']
+    list_filter = ['activo', 'vigencia_desde', 'vigencia_hasta']
+    readonly_fields = ['timestamp']
+    list_per_page = 20
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(PracticaConsulta)

@@ -15,7 +15,7 @@ from django.views.generic import View
 
 # 3. Local Application Imports (Tus modelos y formularios)
 from .forms import FiltroEstadisticasForm
-from consultas.models import Consulta, PracticaConsulta
+from consultas.models import Consulta, PracticaConsulta, MultiplicadorPrecio
 
 def es_administrador(user):
     return user.is_authenticated and (user.is_superuser or user.is_staff)
@@ -33,21 +33,24 @@ def obtener_rango_fechas_aware(fecha_inicio, fecha_fin):
     return dt_inicio, dt_fin
 
 
-def obtener_precio_practica_en_fecha(practica, fecha):
+def obtener_precio_practica_en_fecha(practica):
     precios = sorted(
         practica.precios.all(),
-        key=lambda precio: (precio.vigencia_desde, precio.id),
+        key=lambda precio: precio.id,
         reverse=True,
     )
     for precio in precios:
-        if not precio.activo:
-            continue
-        if precio.vigencia_desde > fecha:
-            continue
-        if precio.vigencia_hasta and precio.vigencia_hasta < fecha:
-            continue
-        return precio
+        if precio.activo:
+            return precio
     return None
+
+
+def obtener_monto_practica_en_fecha(practica, fecha):
+    precio = obtener_precio_practica_en_fecha(practica)
+    multiplicador = MultiplicadorPrecio.multiplicador_vigente(fecha)
+    if not precio or not multiplicador:
+        return Decimal('0.00')
+    return Decimal(precio.unibio) * Decimal(str(multiplicador.base))
 
 @login_required
 def exportar_consultas_csv(request):
@@ -153,6 +156,31 @@ class DashboardView(LoginRequiredMixin, UserPassesTestMixin, View):
             for bono in bonos_practica_qs
         )
         context['valor_total_bonos'] = context['valor_consultas'] + context['valor_practicas']
+        context['detalle_consultas_medicas'] = [
+            {
+                'nro_de_orden': bono.nro_de_orden,
+                'fecha_emision': bono.fecha_emision,
+                'afiliado': bono.afiliado.nombre,
+                'obra_social': bono.obra_social.os_nombre,
+                'usuario': bono.usuario.username,
+                'valor': bono.valor_total_consulta or Decimal('0.00'),
+            }
+            for bono in bonos_consulta_qs
+        ]
+        context['detalle_bonos_practicas'] = [
+            {
+                'nro_de_orden': bono.nro_de_orden,
+                'fecha_emision': bono.fecha_emision,
+                'afiliado': bono.afiliado.nombre,
+                'obra_social': bono.obra_social.os_nombre,
+                'usuario': bono.usuario.username,
+                'cantidad_practicas': sum(
+                    item.cantidad for item in bono.practicas_consulta.all()
+                ),
+                'valor': bono.valor_total_practicas or Decimal('0.00'),
+            }
+            for bono in bonos_practica_qs
+        ]
         
         # 2. Ranking Prácticas
         ranking_p_qs = PracticaConsulta.objects.filter(
@@ -179,8 +207,7 @@ class DashboardView(LoginRequiredMixin, UserPassesTestMixin, View):
         for item in items_practica:
             practica = item.practica
             fecha_bono = item.consulta.fecha_emision.date()
-            precio = obtener_precio_practica_en_fecha(practica, fecha_bono)
-            monto_item = (precio.monto * item.cantidad) if precio else Decimal('0.00')
+            monto_item = obtener_monto_practica_en_fecha(practica, fecha_bono) * item.cantidad
 
             datos = ranking_practicas.setdefault(
                 practica.id,

@@ -1,8 +1,10 @@
-from django.db import models
+from django.db import models, transaction
+from django.db.models.deletion import ProtectedError
 from django.contrib.auth.models import User
 from afiliados.models import Afiliado, ObraSocial
 from django.utils import timezone
 from datetime import timedelta
+from decimal import Decimal
 from django.core import signing
 from django.conf import settings
 
@@ -137,7 +139,7 @@ class Consulta(models.Model):
         for item in self.practicas_consulta.select_related('practica'):
             precio = item.practica.precio_vigente(fecha_referencia)
             if precio:
-                total += precio.monto * item.cantidad
+                total += precio.monto_calculado(fecha_referencia) * item.cantidad
 
         return total
 
@@ -165,8 +167,17 @@ class Consulta(models.Model):
         return None
 
 
+class PrecioConsultaQuerySet(models.QuerySet):
+    def delete(self):
+        raise ProtectedError(
+            'Los precios de consulta no se pueden eliminar.',
+            self,
+        )
+
+
 class PrecioConsulta(models.Model):
     vigencia_desde = models.DateField(
+        default=timezone.localdate,
         help_text='Fecha desde la cual entra en vigencia el precio'
     )
     vigencia_hasta = models.DateField(
@@ -183,13 +194,19 @@ class PrecioConsulta(models.Model):
         default=True,
         help_text='Indica si esta escala de precio está activa'
     )
+    timestamp = models.DateTimeField(
+        auto_now=True,
+        help_text='Instante de creación o última modificación del precio de consulta'
+    )
+
+    objects = models.Manager.from_queryset(PrecioConsultaQuerySet)()
 
     class Meta:
         verbose_name = 'Precio de Consulta'
         verbose_name_plural = 'Precios de Consultas'
         ordering = ['-vigencia_desde']
         indexes = [
-            models.Index(fields=['activo', 'vigencia_desde']),
+            models.Index(fields=['activo', 'vigencia_desde'], name='consultas_p_activo_0f8a1e_idx'),
         ]
         constraints = [
             models.CheckConstraint(
@@ -205,15 +222,38 @@ class PrecioConsulta(models.Model):
         hasta = self.vigencia_hasta.strftime('%d/%m/%Y') if self.vigencia_hasta else 'actual'
         return f"${self.monto} ({self.vigencia_desde:%d/%m/%Y} a {hasta})"
 
+    def delete(self, *args, **kwargs):
+        raise ProtectedError(
+            'Los precios de consulta no se pueden eliminar.',
+            [self],
+        )
+
+    def save(self, *args, **kwargs):
+        es_nuevo = self.pk is None
+        if es_nuevo and self.vigencia_hasta is None:
+            with transaction.atomic():
+                type(self).objects.filter(
+                    vigencia_hasta__isnull=True,
+                ).update(vigencia_hasta=timezone.localdate())
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
+
     @classmethod
     def precio_vigente(cls, fecha=None):
-        fecha = fecha or timezone.localdate()
+        if fecha is None:
+            return (
+                cls.objects
+                .filter(vigencia_hasta__isnull=True)
+                .order_by('-vigencia_desde', '-id')
+                .first()
+            )
+
+        if hasattr(fecha, 'date'):
+            fecha = fecha.date()
+
         return (
             cls.objects
-            .filter(
-                activo=True,
-                vigencia_desde__lte=fecha,
-            )
+            .filter(vigencia_desde__lte=fecha)
             .filter(
                 models.Q(vigencia_hasta__isnull=True) |
                 models.Q(vigencia_hasta__gte=fecha)
@@ -263,13 +303,104 @@ class Practica(models.Model):
         return f"{self.codPractica} - {self.descripcion}"
 
     def precio_vigente(self, fecha=None):
-        fecha = fecha or timezone.localdate()
         return (
             self.precios
-            .filter(
-                activo=True,
-                vigencia_desde__lte=fecha,
+            .filter(activo=True)
+            .order_by('-id')
+            .first()
+        )
+
+    @property
+    def monto_vigente(self):
+        precio = self.precio_vigente()
+        return precio.monto_calculado() if precio else None
+
+
+class MultiplicadorPrecioQuerySet(models.QuerySet):
+    def delete(self):
+        raise ProtectedError(
+            'Los multiplicadores de precio no se pueden eliminar.',
+            self,
+        )
+
+
+class MultiplicadorPrecio(models.Model):
+    base = models.FloatField(
+        help_text='Multiplicador base para calcular el precio de las prácticas'
+    )
+    vigencia_desde = models.DateField(
+        default=timezone.localdate,
+        help_text='Fecha desde la cual entra en vigencia el multiplicador'
+    )
+    vigencia_hasta = models.DateField(
+        null=True,
+        blank=True,
+        help_text='Fecha hasta la cual está vigente el multiplicador'
+    )
+    activo = models.BooleanField(
+        default=True,
+        help_text='Indica si este multiplicador está activo'
+    )
+    timestamp = models.DateTimeField(
+        auto_now=True,
+        help_text='Instante de creación o última modificación del multiplicador'
+    )
+
+    objects = models.Manager.from_queryset(MultiplicadorPrecioQuerySet)()
+
+    class Meta:
+        verbose_name = 'Multiplicador de Precio'
+        verbose_name_plural = 'Multiplicadores de Precios'
+        ordering = ['-vigencia_desde']
+        indexes = [
+            models.Index(fields=['activo', 'vigencia_desde'], name='consultas_mult_actv_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                check=(
+                    models.Q(vigencia_hasta__isnull=True) |
+                    models.Q(vigencia_hasta__gte=models.F('vigencia_desde'))
+                ),
+                name='multiplicador_precio_vigencia_valida',
+            ),
+        ]
+
+    def __str__(self):
+        hasta = self.vigencia_hasta.strftime('%d/%m/%Y') if self.vigencia_hasta else 'actual'
+        return f"{self.base} ({self.vigencia_desde:%d/%m/%Y} a {hasta})"
+
+    def delete(self, *args, **kwargs):
+        raise ProtectedError(
+            'Los multiplicadores de precio no se pueden eliminar.',
+            [self],
+        )
+
+    def save(self, *args, **kwargs):
+        es_nuevo = self.pk is None
+        if es_nuevo and self.vigencia_hasta is None:
+            with transaction.atomic():
+                type(self).objects.filter(
+                    vigencia_hasta__isnull=True,
+                ).update(vigencia_hasta=timezone.localdate())
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
+
+    @classmethod
+    def multiplicador_vigente(cls, fecha=None):
+        if fecha is None:
+            return (
+                cls.objects
+                .filter(vigencia_hasta__isnull=True)
+                .order_by('-vigencia_desde', '-id')
+                .first()
             )
+
+        if hasattr(fecha, 'date'):
+            fecha = fecha.date()
+
+        return (
+            cls.objects
+            .filter(vigencia_desde__lte=fecha)
             .filter(
                 models.Q(vigencia_hasta__isnull=True) |
                 models.Q(vigencia_hasta__gte=fecha)
@@ -277,11 +408,6 @@ class Practica(models.Model):
             .order_by('-vigencia_desde', '-id')
             .first()
         )
-
-    @property
-    def monto_vigente(self):
-        precio = self.precio_vigente()
-        return precio.monto if precio else None
 
 
 class PrecioPractica(models.Model):
@@ -292,44 +418,34 @@ class PrecioPractica(models.Model):
         db_column='id_practica',
         help_text='Práctica asociada a esta escala de precio'
     )
-    vigencia_desde = models.DateField(
-        help_text='Fecha desde la cual entra en vigencia el precio'
-    )
-    vigencia_hasta = models.DateField(
-        null=True,
-        blank=True,
-        help_text='Fecha hasta la cual está vigente el precio'
-    )
-    monto = models.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        help_text='Monto de la práctica para la vigencia indicada'
+    unibio = models.FloatField(
+        help_text='Unidad BIO de la práctica'
     )
     activo = models.BooleanField(
         default=True,
-        help_text='Indica si esta escala de precio está activa'
+        help_text='Indica si esta práctica tiene precio activo'
     )
 
     class Meta:
         verbose_name = 'Precio de Práctica'
         verbose_name_plural = 'Precios de Prácticas'
-        ordering = ['practica', '-vigencia_desde']
+        ordering = ['practica']
         indexes = [
-            models.Index(fields=['practica', 'activo', 'vigencia_desde']),
-        ]
-        constraints = [
-            models.CheckConstraint(
-                check=(
-                    models.Q(vigencia_hasta__isnull=True) |
-                    models.Q(vigencia_hasta__gte=models.F('vigencia_desde'))
-                ),
-                name='precio_practica_vigencia_valida',
-            ),
+            models.Index(fields=['practica', 'activo'], name='consultas_pract_activo_idx'),
         ]
 
     def __str__(self):
-        hasta = self.vigencia_hasta.strftime('%d/%m/%Y') if self.vigencia_hasta else 'actual'
-        return f"{self.practica.codPractica} - ${self.monto} ({self.vigencia_desde:%d/%m/%Y} a {hasta})"
+        return f"{self.practica.codPractica} - {self.unibio} unibio"
+
+    def monto_calculado(self, fecha=None):
+        multiplicador = MultiplicadorPrecio.multiplicador_vigente(fecha)
+        if not multiplicador:
+            return Decimal('0.00')
+        return Decimal(self.unibio) * Decimal(str(multiplicador.base))
+
+    @property
+    def monto(self):
+        return self.monto_calculado()
 
 
 class PracticaConsulta(models.Model):

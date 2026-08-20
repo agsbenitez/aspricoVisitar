@@ -3,6 +3,33 @@
 
 
 {% block content %}
+<style>
+    .summary-card-button {
+        appearance: none;
+        background: transparent;
+        border: 0;
+        display: block;
+        padding: 0;
+        text-align: left;
+        width: 100%;
+    }
+
+    .summary-card-button .card {
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .summary-card-button:hover .card,
+    .summary-card-button:focus .card {
+        box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .15) !important;
+        transform: translateY(-1px);
+    }
+
+    .summary-card-button:focus {
+        outline: 3px solid rgba(13, 110, 253, .35);
+        outline-offset: 4px;
+    }
+</style>
+
 <div class="container mt-4"> 
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2>Dashboard de Estadísticas</h2>
@@ -39,52 +66,200 @@
 
     <div class="row mb-4">
         <div class="col-md-4 mb-3">
-            <div class="card border-left-success shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-success text-uppercase mb-1">Total de Bonos</div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cant_total }}</div>
-                            <div class="small text-muted mt-1">${{ valor_total_bonos|floatformat:2 }}</div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="fas fa-clipboard-list fa-2x text-gray-300"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-md-4 mb-3">
-            <div class="card border-left-primary shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">Consultas Médicas</div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cant_consultas }}</div>
-                            <div class="small text-muted mt-1">${{ valor_consultas|floatformat:2 }}</div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="fas fa-user-md fa-2x text-gray-300"></i>
+            <button type="button" class="summary-card-button h-100" data-bs-toggle="modal" data-bs-target="#modalTotalBonos">
+                <div class="card border-left-success shadow h-100 py-2">
+                    <div class="card-body">
+                        <div class="row no-gutters align-items-center">
+                            <div class="col mr-2">
+                                <div class="text-xs font-weight-bold text-success text-uppercase mb-1">Total de Bonos</div>
+                                <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cant_total }}</div>
+                                <div class="small text-muted mt-1">${{ valor_total_bonos|floatformat:2 }}</div>
+                            </div>
+                            <div class="col-auto">
+                                <i class="fas fa-clipboard-list fa-2x text-gray-300"></i>
+                            </div>
                         </div>
                     </div>
                 </div>
-            </div>
+            </button>
         </div>
 
         <div class="col-md-4 mb-3">
-            <div class="card border-left-info shadow h-100 py-2">
-                <div class="card-body">
-                    <div class="row no-gutters align-items-center">
-                        <div class="col mr-2">
-                            <div class="text-xs font-weight-bold text-info text-uppercase mb-1">Bonos de Prácticas</div>
-                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cant_practicas }}</div>
-                            <div class="small text-muted mt-1">${{ valor_practicas|floatformat:2 }}</div>
-                        </div>
-                        <div class="col-auto">
-                            <i class="fas fa-microscope fa-2x text-gray-300"></i>
+            <button type="button" class="summary-card-button h-100" data-bs-toggle="modal" data-bs-target="#modalConsultasMedicas">
+                <div class="card border-left-primary shadow h-100 py-2">
+                    <div class="card-body">
+                        <div class="row no-gutters align-items-center">
+                            <div class="col mr-2">
+                                <div class="text-xs font-weight-bold text-primary text-uppercase mb-1">Consultas Médicas</div>
+                                <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cant_consultas }}</div>
+                                <div class="small text-muted mt-1">${{ valor_consultas|floatformat:2 }}</div>
+                            </div>
+                            <div class="col-auto">
+                                <i class="fas fa-user-md fa-2x text-gray-300"></i>
+                            </div>
                         </div>
                     </div>
+                </div>
+            </button>
+        </div>
+
+        <div class="col-md-4 mb-3">
+            <button type="button" class="summary-card-button h-100" data-bs-toggle="modal" data-bs-target="#modalBonosPracticas">
+                <div class="card border-left-info shadow h-100 py-2">
+                    <div class="card-body">
+                        <div class="row no-gutters align-items-center">
+                            <div class="col mr-2">
+                                <div class="text-xs font-weight-bold text-info text-uppercase mb-1">Bonos de Prácticas</div>
+                                <div class="h5 mb-0 font-weight-bold text-gray-800">{{ cant_practicas }}</div>
+                                <div class="small text-muted mt-1">${{ valor_practicas|floatformat:2 }}</div>
+                            </div>
+                            <div class="col-auto">
+                                <i class="fas fa-microscope fa-2x text-gray-300"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </button>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalTotalBonos" tabindex="-1" aria-labelledby="modalTotalBonosLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalTotalBonosLabel">Desagregado de Total de Bonos</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="table-responsive">
+                        <table class="table table-bordered align-middle mb-0">
+                            <thead class="thead-light">
+                                <tr>
+                                    <th>Tipo de bono</th>
+                                    <th class="text-center">Cantidad</th>
+                                    <th class="text-end">Valoración</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>Consultas médicas</td>
+                                    <td class="text-center">{{ cant_consultas }}</td>
+                                    <td class="text-end">${{ valor_consultas|floatformat:2 }}</td>
+                                </tr>
+                                <tr>
+                                    <td>Bonos de prácticas</td>
+                                    <td class="text-center">{{ cant_practicas }}</td>
+                                    <td class="text-end">${{ valor_practicas|floatformat:2 }}</td>
+                                </tr>
+                            </tbody>
+                            <tfoot>
+                                <tr class="font-weight-bold">
+                                    <td>Total</td>
+                                    <td class="text-center">{{ cant_total }}</td>
+                                    <td class="text-end">${{ valor_total_bonos|floatformat:2 }}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalConsultasMedicas" tabindex="-1" aria-labelledby="modalConsultasMedicasLabel" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalConsultasMedicasLabel">Consultas médicas</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover align-middle mb-0">
+                            <thead class="thead-light">
+                                <tr>
+                                    <th>Orden</th>
+                                    <th>Fecha</th>
+                                    <th>Afiliado</th>
+                                    <th>Obra social</th>
+                                    <th>Usuario</th>
+                                    <th class="text-end">Valor</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for bono in detalle_consultas_medicas %}
+                                <tr>
+                                    <td class="font-weight-bold">{{ bono.nro_de_orden }}</td>
+                                    <td>{{ bono.fecha_emision|date:"d/m/Y H:i" }}</td>
+                                    <td>{{ bono.afiliado }}</td>
+                                    <td>{{ bono.obra_social }}</td>
+                                    <td>{{ bono.usuario }}</td>
+                                    <td class="text-end">${{ bono.valor|floatformat:2 }}</td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted">No hay consultas médicas en el rango seleccionado.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <span class="mr-auto text-muted">{{ cant_consultas }} consultas - ${{ valor_consultas|floatformat:2 }}</span>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalBonosPracticas" tabindex="-1" aria-labelledby="modalBonosPracticasLabel" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalBonosPracticasLabel">Bonos de prácticas</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover align-middle mb-0">
+                            <thead class="thead-light">
+                                <tr>
+                                    <th>Orden</th>
+                                    <th>Fecha</th>
+                                    <th>Afiliado</th>
+                                    <th>Obra social</th>
+                                    <th>Usuario</th>
+                                    <th class="text-center">Prácticas</th>
+                                    <th class="text-end">Valor</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for bono in detalle_bonos_practicas %}
+                                <tr>
+                                    <td class="font-weight-bold">{{ bono.nro_de_orden }}</td>
+                                    <td>{{ bono.fecha_emision|date:"d/m/Y H:i" }}</td>
+                                    <td>{{ bono.afiliado }}</td>
+                                    <td>{{ bono.obra_social }}</td>
+                                    <td>{{ bono.usuario }}</td>
+                                    <td class="text-center">{{ bono.cantidad_practicas }}</td>
+                                    <td class="text-end">${{ bono.valor|floatformat:2 }}</td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="7" class="text-center text-muted">No hay bonos de prácticas en el rango seleccionado.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <span class="mr-auto text-muted">{{ cant_practicas }} bonos - ${{ valor_practicas|floatformat:2 }}</span>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
                 </div>
             </div>
         </div>
