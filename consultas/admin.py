@@ -7,6 +7,7 @@ from .models import (
     PrecioConsulta,
     PrecioPractica,
     MultiplicadorPrecio,
+    TarifaPractica,
 )
 
 @admin.register(Consulta)
@@ -85,12 +86,55 @@ class PrecioPracticaInline(admin.TabularInline):
 
 @admin.register(Practica)
 class PracticaAdmin(admin.ModelAdmin):
-    list_display = ['codPractica', 'descripcion', 'mostrar_monto_vigente']
+    list_display = [
+        'codPractica',
+        'descripcion',
+        'tipo_calculo',
+        'categoria',
+        'mostrar_honorarios',
+        'mostrar_gastos',
+        'mostrar_monto_vigente',
+    ]
+    list_filter = ['tipo_calculo', 'categoria']
     search_fields = ['codPractica', 'descripcion']
+    readonly_fields = ['mostrar_honorarios', 'mostrar_gastos', 'mostrar_monto_vigente']
     list_per_page = 20
     inlines = [PrecioPracticaInline]
+    fieldsets = [
+        ('Información Principal', {
+            'fields': [
+                'codPractica', 'descripcion', 'categoria',
+                'tipo_calculo', 'letra',
+            ]
+        }),
+        ('Unidades de Honorarios', {
+            'fields': ['cirujano', 'ayudante', 'anestesista']
+        }),
+        ('Unidades de Gastos', {
+            'fields': ['operatorio', 'anestesia', 'instrumento']
+        }),
+        ('Valores Calculados', {
+            'fields': ['mostrar_honorarios', 'mostrar_gastos', 'mostrar_monto_vigente']
+        }),
+    ]
+
+    def mostrar_honorarios(self, obj):
+        if not obj:
+            return "-"
+        monto = obj.honorarios_calculados()
+        return f"${monto:,.2f}"
+    mostrar_honorarios.short_description = "Honorarios"
+
+    def mostrar_gastos(self, obj):
+        if not obj:
+            return "-"
+        monto = obj.gastos_calculados()
+        return f"${monto:,.2f}"
+    mostrar_gastos.short_description = "Gastos"
 
     def mostrar_monto_vigente(self, obj):
+        if not obj:
+            return "-"
         monto = obj.monto_vigente
         return f"${monto:,.2f}" if monto is not None else "-"
     mostrar_monto_vigente.short_description = "Precio vigente"
@@ -113,6 +157,27 @@ class PrecioPracticaAdmin(admin.ModelAdmin):
 class MultiplicadorPrecioAdmin(admin.ModelAdmin):
     list_display = ['vigencia_desde', 'vigencia_hasta', 'base', 'activo', 'timestamp']
     list_filter = ['activo', 'vigencia_desde', 'vigencia_hasta']
+    readonly_fields = ['timestamp']
+    list_per_page = 20
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(TarifaPractica)
+class TarifaPracticaAdmin(admin.ModelAdmin):
+    list_display = [
+        'nombre',
+        'categoria',
+        'tipo_tarifa',
+        'valor',
+        'vigencia_desde',
+        'vigencia_hasta',
+        'activo',
+        'timestamp',
+    ]
+    list_filter = ['categoria', 'tipo_tarifa', 'activo', 'vigencia_desde', 'vigencia_hasta']
+    search_fields = ['nombre', 'categoria__nombre']
     readonly_fields = ['timestamp']
     list_per_page = 20
 

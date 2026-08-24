@@ -9,6 +9,7 @@ from .models import (
     PracticaConsulta,
     PrecioConsulta,
     PrecioPractica,
+    TarifaPractica,
 )
 from afiliados.models import Afiliado, ObraSocial
 from django.contrib.auth import get_user_model
@@ -411,3 +412,153 @@ class PrecioPracticaCalculoTest(TestCase, PrecioHistoricoTestMixin):
         )
 
         self.assertEqual(consulta.valor_total_practicas, Decimal('0.00'))
+
+
+class TarifaPracticaTest(TestCase):
+    def test_crear_nueva_tarifa_cierra_la_anterior_del_mismo_tipo(self):
+        categoria = CategoriaPractica.objects.create(nombre='Quirúrgica')
+        anterior = TarifaPractica.objects.create(
+            categoria=categoria,
+            tipo_tarifa=TarifaPractica.TIPO_TARIFA_HONORARIO,
+            nombre='Galeno quirúrgico anterior',
+            valor=Decimal('100.00'),
+            vigencia_desde=date(2024, 1, 1),
+        )
+
+        nueva = TarifaPractica.objects.create(
+            categoria=categoria,
+            tipo_tarifa=TarifaPractica.TIPO_TARIFA_HONORARIO,
+            nombre='Galeno quirúrgico nuevo',
+            valor=Decimal('150.00'),
+            vigencia_desde=date(2024, 2, 1),
+        )
+
+        anterior.refresh_from_db()
+        self.assertEqual(anterior.vigencia_hasta, timezone.localdate())
+        self.assertIsNone(nueva.vigencia_hasta)
+
+    def test_tarifa_vigente_respeta_tipo_y_fecha(self):
+        categoria = CategoriaPractica.objects.create(nombre='Ecográfica')
+        historica = TarifaPractica.objects.create(
+            categoria=categoria,
+            tipo_tarifa=TarifaPractica.TIPO_TARIFA_GASTO,
+            nombre='Gasto ecografía histórico',
+            valor=Decimal('20.00'),
+            vigencia_desde=date(2024, 1, 1),
+            vigencia_hasta=date(2024, 1, 31),
+        )
+        actual = TarifaPractica.objects.create(
+            categoria=categoria,
+            tipo_tarifa=TarifaPractica.TIPO_TARIFA_GASTO,
+            nombre='Gasto ecografía actual',
+            valor=Decimal('30.00'),
+            vigencia_desde=date(2024, 2, 1),
+        )
+
+        self.assertIsNone(
+            TarifaPractica.tarifa_vigente(
+                categoria,
+                TarifaPractica.TIPO_TARIFA_GASTO,
+                date(2023, 12, 31),
+            )
+        )
+        self.assertEqual(
+            TarifaPractica.tarifa_vigente(
+                categoria,
+                TarifaPractica.TIPO_TARIFA_GASTO,
+                date(2024, 1, 15),
+            ),
+            historica,
+        )
+        self.assertEqual(
+            TarifaPractica.tarifa_vigente(
+                categoria,
+                TarifaPractica.TIPO_TARIFA_GASTO,
+                date(2024, 2, 15),
+            ),
+            actual,
+        )
+
+    def test_tarifa_no_se_puede_eliminar(self):
+        categoria = CategoriaPractica.objects.create(nombre='Común')
+        tarifa = TarifaPractica.objects.create(
+            categoria=categoria,
+            tipo_tarifa=TarifaPractica.TIPO_TARIFA_HONORARIO,
+            nombre='Galeno práctica',
+            valor=Decimal('10.00'),
+            vigencia_desde=date(2024, 1, 1),
+        )
+
+        with self.assertRaises(ProtectedError):
+            tarifa.delete()
+
+        with self.assertRaises(ProtectedError):
+            TarifaPractica.objects.filter(pk=tarifa.pk).delete()
+
+
+class PracticaNomencladorCalculoTest(TestCase, PrecioHistoricoTestMixin):
+    def test_practica_quirurgica_calcula_honorarios_gastos_y_total(self):
+        categoria = CategoriaPractica.objects.create(nombre='Quirúrgica')
+        TarifaPractica.objects.create(
+            categoria=categoria,
+            tipo_tarifa=TarifaPractica.TIPO_TARIFA_HONORARIO,
+            nombre='Galeno quirúrgico',
+            valor=Decimal('100.00'),
+            vigencia_desde=date(2024, 1, 1),
+        )
+        TarifaPractica.objects.create(
+            categoria=categoria,
+            tipo_tarifa=TarifaPractica.TIPO_TARIFA_GASTO,
+            nombre='Gasto quirúrgico',
+            valor=Decimal('50.00'),
+            vigencia_desde=date(2024, 1, 1),
+        )
+        practica = Practica.objects.create(
+            codPractica='QUI001',
+            descripcion='Cirugía test',
+            categoria=categoria,
+            tipo_calculo=Practica.TIPO_CALCULO_NOMENCLADOR,
+            cirujano=Decimal('2.00'),
+            ayudante=Decimal('1.00'),
+            anestesista=Decimal('1.50'),
+            operatorio=Decimal('3.00'),
+            anestesia=Decimal('1.00'),
+            instrumento=Decimal('2.00'),
+        )
+
+        self.assertEqual(practica.honorarios_calculados(date(2024, 1, 15)), Decimal('450.0000'))
+        self.assertEqual(practica.gastos_calculados(date(2024, 1, 15)), Decimal('300.0000'))
+        self.assertEqual(practica.monto_calculado(date(2024, 1, 15)), Decimal('750.0000'))
+
+    def test_valor_total_bono_usa_calculo_nomenclador_por_cantidad(self):
+        categoria = CategoriaPractica.objects.create(nombre='Ecográfica')
+        TarifaPractica.objects.create(
+            categoria=categoria,
+            tipo_tarifa=TarifaPractica.TIPO_TARIFA_HONORARIO,
+            nombre='Galeno ecografía',
+            valor=Decimal('80.00'),
+            vigencia_desde=date(2024, 1, 1),
+        )
+        TarifaPractica.objects.create(
+            categoria=categoria,
+            tipo_tarifa=TarifaPractica.TIPO_TARIFA_GASTO,
+            nombre='Gasto ecografía',
+            valor=Decimal('20.00'),
+            vigencia_desde=date(2024, 1, 1),
+        )
+        practica = Practica.objects.create(
+            codPractica='ECO001',
+            descripcion='Ecografía test',
+            categoria=categoria,
+            tipo_calculo=Practica.TIPO_CALCULO_NOMENCLADOR,
+            cirujano=Decimal('2.00'),
+            operatorio=Decimal('1.00'),
+        )
+        consulta = self.crear_consulta(Consulta.TIPO_PRACTICA, date(2024, 1, 15))
+        PracticaConsulta.objects.create(
+            consulta=consulta,
+            practica=practica,
+            cantidad=3,
+        )
+
+        self.assertEqual(consulta.valor_total_practicas, Decimal('540.0000'))

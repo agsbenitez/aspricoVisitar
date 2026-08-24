@@ -137,9 +137,7 @@ class Consulta(models.Model):
         )
 
         for item in self.practicas_consulta.select_related('practica'):
-            precio = item.practica.precio_vigente(fecha_referencia)
-            if precio:
-                total += precio.monto_calculado(fecha_referencia) * item.cantidad
+            total += item.practica.monto_calculado(fecha_referencia) * item.cantidad
 
         return total
 
@@ -277,6 +275,13 @@ class CategoriaPractica(models.Model):
         return self.nombre
     
 class Practica(models.Model):
+    TIPO_CALCULO_UNIBIO = 'unibio'
+    TIPO_CALCULO_NOMENCLADOR = 'nomenclador'
+    TIPO_CALCULO_CHOICES = [
+        (TIPO_CALCULO_UNIBIO, 'Unibio'),
+        (TIPO_CALCULO_NOMENCLADOR, 'Nomenclador'),
+    ]
+
     codPractica = models.CharField(
         max_length=9,
         verbose_name='Código de Práctica',
@@ -295,6 +300,54 @@ class Practica(models.Model):
         related_name='practicas',
         help_text='Categoría a la que pertenece la práctica'
     )
+    tipo_calculo = models.CharField(
+        max_length=20,
+        choices=TIPO_CALCULO_CHOICES,
+        default=TIPO_CALCULO_UNIBIO,
+        help_text='Esquema utilizado para calcular el importe de la práctica'
+    )
+    cirujano = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text='Unidades de honorarios de cirujano'
+    )
+    ayudante = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text='Unidades de honorarios de ayudante'
+    )
+    anestesista = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text='Unidades de honorarios de anestesista'
+    )
+    operatorio = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text='Unidades de gastos de derecho operatorio'
+    )
+    anestesia = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text='Unidades de gastos de anestesia'
+    )
+    instrumento = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text='Unidades de gastos de instrumentación'
+    )
+    letra = models.CharField(
+        max_length=5,
+        blank=True,
+        help_text='Letra o agrupador del nomenclador'
+    )
+
     class Meta:
         verbose_name = 'Codigo de Práctica'
         verbose_name_plural = 'Prácticas'
@@ -310,10 +363,182 @@ class Practica(models.Model):
             .first()
         )
 
+    def unidades_honorarios(self):
+        return self.cirujano + self.ayudante + self.anestesista
+
+    def unidades_gastos(self):
+        return self.operatorio + self.anestesia + self.instrumento
+
+    def tarifa_honorarios(self, fecha=None):
+        if not self.categoria_id:
+            return None
+        return TarifaPractica.tarifa_vigente(
+            self.categoria,
+            TarifaPractica.TIPO_TARIFA_HONORARIO,
+            fecha,
+        )
+
+    def tarifa_gastos(self, fecha=None):
+        if not self.categoria_id:
+            return None
+        return TarifaPractica.tarifa_vigente(
+            self.categoria,
+            TarifaPractica.TIPO_TARIFA_GASTO,
+            fecha,
+        )
+
+    def honorarios_calculados(self, fecha=None):
+        tarifa = self.tarifa_honorarios(fecha)
+        if not tarifa:
+            return Decimal('0.00')
+        return self.unidades_honorarios() * tarifa.valor
+
+    def gastos_calculados(self, fecha=None):
+        tarifa = self.tarifa_gastos(fecha)
+        if not tarifa:
+            return Decimal('0.00')
+        return self.unidades_gastos() * tarifa.valor
+
+    def monto_calculado(self, fecha=None):
+        if self.tipo_calculo == self.TIPO_CALCULO_NOMENCLADOR:
+            return self.honorarios_calculados(fecha) + self.gastos_calculados(fecha)
+
+        precio = self.precio_vigente(fecha)
+        return precio.monto_calculado(fecha) if precio else Decimal('0.00')
+
     @property
     def monto_vigente(self):
-        precio = self.precio_vigente()
-        return precio.monto_calculado() if precio else None
+        monto = self.monto_calculado()
+        return monto if monto != Decimal('0.00') else None
+
+
+class TarifaPracticaQuerySet(models.QuerySet):
+    def delete(self):
+        raise ProtectedError(
+            'Las tarifas de práctica no se pueden eliminar.',
+            self,
+        )
+
+
+class TarifaPractica(models.Model):
+    TIPO_TARIFA_HONORARIO = 'honorario'
+    TIPO_TARIFA_GASTO = 'gasto'
+    TIPO_TARIFA_CHOICES = [
+        (TIPO_TARIFA_HONORARIO, 'Honorarios'),
+        (TIPO_TARIFA_GASTO, 'Gastos'),
+    ]
+
+    categoria = models.ForeignKey(
+        CategoriaPractica,
+        on_delete=models.PROTECT,
+        related_name='tarifas',
+        help_text='Categoría de práctica a la que aplica la tarifa'
+    )
+    tipo_tarifa = models.CharField(
+        max_length=20,
+        choices=TIPO_TARIFA_CHOICES,
+        help_text='Componente del cálculo al que aplica la tarifa'
+    )
+    nombre = models.CharField(
+        max_length=100,
+        help_text='Nombre descriptivo de la tarifa'
+    )
+    valor = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        help_text='Valor vigente del multiplicador'
+    )
+    vigencia_desde = models.DateField(
+        default=timezone.localdate,
+        help_text='Fecha desde la cual entra en vigencia la tarifa'
+    )
+    vigencia_hasta = models.DateField(
+        null=True,
+        blank=True,
+        help_text='Fecha hasta la cual está vigente la tarifa'
+    )
+    activo = models.BooleanField(
+        default=True,
+        help_text='Indica si esta tarifa está activa'
+    )
+    timestamp = models.DateTimeField(
+        auto_now=True,
+        help_text='Instante de creación o última modificación de la tarifa'
+    )
+
+    objects = models.Manager.from_queryset(TarifaPracticaQuerySet)()
+
+    class Meta:
+        verbose_name = 'Tarifa de Práctica'
+        verbose_name_plural = 'Tarifas de Prácticas'
+        ordering = ['categoria', 'tipo_tarifa', '-vigencia_desde']
+        indexes = [
+            models.Index(
+                fields=['categoria', 'tipo_tarifa', 'activo', 'vigencia_desde'],
+                name='consultas_tarifa_pract_idx',
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                check=(
+                    models.Q(vigencia_hasta__isnull=True) |
+                    models.Q(vigencia_hasta__gte=models.F('vigencia_desde'))
+                ),
+                name='tarifa_practica_vigencia_valida',
+            ),
+        ]
+
+    def __str__(self):
+        hasta = self.vigencia_hasta.strftime('%d/%m/%Y') if self.vigencia_hasta else 'actual'
+        return f"{self.categoria} - {self.nombre}: ${self.valor} ({self.vigencia_desde:%d/%m/%Y} a {hasta})"
+
+    def delete(self, *args, **kwargs):
+        raise ProtectedError(
+            'Las tarifas de práctica no se pueden eliminar.',
+            [self],
+        )
+
+    def save(self, *args, **kwargs):
+        es_nuevo = self.pk is None
+        if es_nuevo and self.vigencia_hasta is None:
+            with transaction.atomic():
+                type(self).objects.filter(
+                    categoria=self.categoria,
+                    tipo_tarifa=self.tipo_tarifa,
+                    vigencia_hasta__isnull=True,
+                ).update(vigencia_hasta=timezone.localdate())
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
+
+    @classmethod
+    def tarifa_vigente(cls, categoria, tipo_tarifa, fecha=None):
+        queryset = cls.objects.filter(
+            categoria=categoria,
+            tipo_tarifa=tipo_tarifa,
+            activo=True,
+        )
+
+        if fecha is None:
+            return (
+                queryset
+                .filter(vigencia_hasta__isnull=True)
+                .order_by('-vigencia_desde', '-id')
+                .first()
+            )
+
+        if hasattr(fecha, 'date'):
+            fecha = fecha.date()
+
+        return (
+            queryset
+            .filter(vigencia_desde__lte=fecha)
+            .filter(
+                models.Q(vigencia_hasta__isnull=True) |
+                models.Q(vigencia_hasta__gte=fecha)
+            )
+            .order_by('-vigencia_desde', '-id')
+            .first()
+        )
 
 
 class MultiplicadorPrecioQuerySet(models.QuerySet):

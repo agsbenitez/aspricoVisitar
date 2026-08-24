@@ -15,7 +15,7 @@ from django.views.generic import View
 
 # 3. Local Application Imports (Tus modelos y formularios)
 from .forms import FiltroEstadisticasForm
-from consultas.models import Consulta, PracticaConsulta, MultiplicadorPrecio
+from consultas.models import Consulta, PracticaConsulta
 
 def es_administrador(user):
     return user.is_authenticated and (user.is_superuser or user.is_staff)
@@ -46,11 +46,11 @@ def obtener_precio_practica_en_fecha(practica):
 
 
 def obtener_monto_practica_en_fecha(practica, fecha):
-    precio = obtener_precio_practica_en_fecha(practica)
-    multiplicador = MultiplicadorPrecio.multiplicador_vigente(fecha)
-    if not precio or not multiplicador:
-        return Decimal('0.00')
-    return Decimal(precio.unibio) * Decimal(str(multiplicador.base))
+    return practica.monto_calculado(fecha)
+
+
+def formatear_decimal_csv(valor):
+    return f"{valor:.2f}" if valor is not None else "0.00"
 
 @login_required
 def exportar_consultas_csv(request):
@@ -76,17 +76,26 @@ def exportar_consultas_csv(request):
     
     writer = csv.writer(response, delimiter=';')
 
-    # Agregamos columnas de Cód. Práctica, Descripción y Cantidad
+    # Agregamos columnas de Cód. Práctica, Descripción, Cantidad y valorización
     writer.writerow([
         'Nro Orden', 'Fecha Emisión', 'Tipo', 'Afiliado', 
         'Obra Social', 'Usuario', 'Cód. Práctica', 
-        'Descripción Práctica', 'Cantidad', 'Diagnóstico'
+        'Descripción Práctica', 'Cantidad', 'Honorarios',
+        'Gastos', 'Valor Unitario Práctica', 'Valor Total Práctica',
+        'Diagnóstico'
     ])
 
     # Optimizamos la consulta con prefetch_related para las prácticas
     consultas = Consulta.objects.filter(
         fecha_emision__range=(dt_inicio, dt_fin)
-    ).select_related('afiliado', 'obra_social', 'usuario').prefetch_related('practicas_consulta__practica')
+    ).select_related(
+        'afiliado',
+        'obra_social',
+        'usuario',
+    ).prefetch_related(
+        'practicas_consulta__practica__categoria',
+        'practicas_consulta__practica__precios',
+    )
 
     for c in consultas:
         detalles = c.practicas_consulta.all()
@@ -94,6 +103,12 @@ def exportar_consultas_csv(request):
         if detalles.exists():
             # Si tiene prácticas, creamos una fila por cada una
             for detalle in detalles:
+                fecha_bono = c.fecha_emision.date()
+                honorarios = detalle.practica.honorarios_calculados(fecha_bono)
+                gastos = detalle.practica.gastos_calculados(fecha_bono)
+                valor_unitario = detalle.practica.monto_calculado(fecha_bono)
+                valor_total = valor_unitario * detalle.cantidad
+
                 writer.writerow([
                     c.nro_de_orden,
                     c.fecha_emision.strftime('%d/%m/%Y %H:%M'),
@@ -104,6 +119,10 @@ def exportar_consultas_csv(request):
                     detalle.practica.codPractica, # Código de la práctica
                     detalle.practica.descripcion,  # Nombre de la práctica
                     detalle.cantidad,              # Cantidad solicitada
+                    formatear_decimal_csv(honorarios),
+                    formatear_decimal_csv(gastos),
+                    formatear_decimal_csv(valor_unitario),
+                    formatear_decimal_csv(valor_total),
                     c.diagnostico
                 ])
         else:
@@ -116,6 +135,9 @@ def exportar_consultas_csv(request):
                 c.obra_social.os_nombre,
                 c.usuario.username,
                 'N/A', 'CONSULTA MÉDICA', 1,
+                '0.00', '0.00',
+                formatear_decimal_csv(c.valor_total_consulta or Decimal('0.00')),
+                formatear_decimal_csv(c.valor_total_consulta or Decimal('0.00')),
                 c.diagnostico
             ])
 
